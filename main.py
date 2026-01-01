@@ -2,18 +2,21 @@ from __future__ import annotations
 
 import itertools
 import random
+from collections.abc import Generator
 from collections.abc import Iterable
+from dataclasses import dataclass
+from dataclasses import fields
 from enum import Enum
 from pathlib import Path
 
 import pygame
-
+from pygame.event import Event
 
 GAME_NAME = "PySET"
 DEFAULT_SCALE = 0.5
 
 
-def main():
+def main() -> None:
     view = SetGameView()
 
     while True:
@@ -34,7 +37,7 @@ def main():
 
 
 class SetGameView:
-    def __init__(self, scale=DEFAULT_SCALE):
+    def __init__(self, scale: float = DEFAULT_SCALE) -> None:
         self._load_images(scale)
         size = (6 * self._card_size[0], 3 * self._card_size[1])
         self._screen = pygame.display.set_mode(size)
@@ -42,20 +45,20 @@ class SetGameView:
         self._show_available = False
         self.new_game()
 
-    def new_game(self):
+    def new_game(self) -> None:
         self.game = SetGame()
         self.reset_selected()
         self.redraw()
 
     @property
-    def _ncol(self):
+    def _ncol(self) -> int:
         return len(self.game.active_cards) // 3
 
-    def reset_selected(self):
+    def reset_selected(self) -> None:
         self._selected = [[False for _ in range(self._ncol)] for _ in range(3)]
         self._num_selected = 0
 
-    def _load_images(self, scale):
+    def _load_images(self, scale: float) -> None:
         self._images = {}
         for path in Path("img").iterdir():
             if path.is_file() and path.suffix == ".png":
@@ -70,7 +73,7 @@ class SetGameView:
             setcolor=pygame.Color(0, 0, 0, 96), unsetcolor=None
         )
 
-    def _check_selected(self):
+    def _check_selected(self) -> None:
         cards = self.game.active_cards
         scards = [
             card
@@ -88,7 +91,7 @@ class SetGameView:
             self.reset_selected()
             self.redraw()
 
-    def handle_click(self, event):
+    def handle_click(self, event: Event) -> None:
         if self.game.state == State.GAME_OVER:
             return
         img = next(iter(self._images.values()))
@@ -107,11 +110,11 @@ class SetGameView:
                     self.redraw()
                     return
 
-    def toggle_available(self):
+    def toggle_available(self) -> None:
         self._show_available = not self._show_available
         self.redraw()
 
-    def redraw(self):
+    def redraw(self) -> None:
         if self.game.state == State.IN_GAME:
             found = len(self.game.solved_sets) * 3
             if self._show_available:
@@ -141,28 +144,24 @@ class SetGameView:
 
 
 class Number(Enum):
-
     ONE = 1
     TWO = 2
     THREE = 3
 
 
 class Color(Enum):
-
     RED = "red"
     GREEN = "green"
     PURPLE = "purple"
 
 
 class Shading(Enum):
-
     EMPTY = "empty"
     FILLED = "filled"
     HATCHED = "hatched"
 
 
 class Symbol(Enum):
-
     SQUIGGLE = "squiggle"
     DIAMOND = "diamond"
     OVAL = "oval"
@@ -185,41 +184,42 @@ SHORTHAND_MAP = {
 REVERSE_SHORTHAND = {v: k for k, v in SHORTHAND_MAP.items()}
 
 
+@dataclass
 class Card:
+    number: Number
+    color: Color
+    shading: Shading
+    symbol: Symbol
 
-    properties = ("number", "color", "shading", "symbol")
-
-    def __init__(self, number: Number, color: Color, shading: Shading, symbol: Symbol):
-        self.number = number
-        self.color = color
-        self.shading = shading
-        self.symbol = symbol
+    @property
+    def properties(self) -> tuple[str, ...]:
+        return tuple(f.name for f in fields(self))
 
     @classmethod
-    def from_shorthand(cls, shorthand: str):
+    def from_shorthand(cls, shorthand: str) -> Card:
         if len(shorthand) != 4:
             raise ValueError("invalid length")
         params = {
             type(SHORTHAND_MAP[c]).__name__.lower(): SHORTHAND_MAP[c] for c in shorthand
         }
-        return Card(**params)
+        return Card(**params)  # type: ignore
 
-    def __repr__(self):
-        return f'<Card({", ".join(str(getattr(self, p)) for p in self.properties)})>'
+    def __repr__(self) -> str:
+        return f"<Card({', '.join(str(getattr(self, p)) for p in self.properties)})>"
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, Card):
             return False
         conditions = (getattr(self, p) == getattr(other, p) for p in self.properties)
         return all(conditions)
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return hash(tuple(getattr(self, p) for p in self.properties))
 
-    def to_shorthand(self):
+    def to_shorthand(self) -> str:
         return "".join(REVERSE_SHORTHAND[getattr(self, p)] for p in self.properties)
 
-    def complement(self, other: Card):
+    def complement(self, other: Card) -> Card | None:
         if self == other:
             return None
         new_properties = {}
@@ -229,11 +229,14 @@ class Card:
             if val1 == val2:
                 new_properties[p] = val1
             else:
+                assert isinstance(val1, (Number, Color, Shading, Symbol))
                 (new_properties[p],) = set(type(val1)) - {val1, val2}
         return Card(**new_properties)
 
 
-def find_triples(cards: Iterable[Card]):
+def find_triples(
+    cards: Iterable[Card],
+) -> Generator[tuple[Card, Card, Card], None, None]:
     card_list = list(cards)
     for i, card1 in enumerate(card_list):
         for j, card2 in enumerate(card_list[i + 1 :], start=i + 1):
@@ -245,13 +248,12 @@ def find_triples(cards: Iterable[Card]):
 
 
 class State(Enum):
-
     IN_GAME = "in game"
     GAME_OVER = "game over"
 
 
 class SetGame:
-    def __init__(self):
+    def __init__(self) -> None:
         self.state = State.IN_GAME
         self._draw = {
             Card(number=number, color=color, shading=shading, symbol=symbol)
@@ -259,13 +261,13 @@ class SetGame:
                 Number, Color, Shading, Symbol
             )
         }
-        self._active = []
-        self._discard = []
+        self._active: list[Card] = []
+        self._discard: list[set[Card]] = []
 
         self._deal(12)
         self._ensure_options()
 
-    def _deal(self, n: int, replace_pos: Iterable = None):
+    def _deal(self, n: int, replace_pos: Iterable[int] | None = None) -> None:
         deal = random.sample(list(self._draw), n)
         if replace_pos is None:
             self._active.extend(deal)
@@ -274,7 +276,7 @@ class SetGame:
                 self._active.insert(pos, card)
         self._draw -= set(deal)
 
-    def _ensure_options(self):
+    def _ensure_options(self) -> None:
         while len(list(find_triples(self._active))) == 0:
             if len(self._draw) == 0:
                 self.state = State.GAME_OVER
@@ -282,18 +284,18 @@ class SetGame:
             self._deal(3)
 
     @property
-    def active_cards(self):
+    def active_cards(self) -> list[Card]:
         return self._active
 
     @property
-    def solved_sets(self):
+    def solved_sets(self) -> list[set[Card]]:
         return self._discard
 
     @property
-    def deck_remaining(self):
+    def deck_remaining(self) -> int:
         return len(self._draw)
 
-    def remove_set(self, a: Card, b: Card, c: Card):
+    def remove_set(self, a: Card, b: Card, c: Card) -> None:
         if self.state == State.GAME_OVER:
             raise ValueError("game is over")
 
